@@ -8,27 +8,19 @@ import SwiftUI
 extension View {
     /// Feedback for a view that fills the screen and acts as one big button. While pressed, the
     /// view sinks a little and tilts away under the finger, like a card pressed off-center, with
-    /// a soft glow at the fingertip. Each change of `rippleTrigger` sends a ripple out from
-    /// `rippleOrigin`, as if a drop fell there.
+    /// a soft glow at the fingertip.
     ///
     /// - Parameters:
     ///   - press: Where the finger is, in the view's coordinates, or `nil` when not pressed.
     ///   - glow: The color of the light under the finger.
-    func pressFeedback(
-        at press: CGPoint?,
-        glow: Color,
-        rippleFrom rippleOrigin: CGPoint,
-        rippleTrigger: Int
-    ) -> some View {
-        modifier(PressFeedback(press: press, glow: glow, rippleOrigin: rippleOrigin, rippleTrigger: rippleTrigger))
+    func pressFeedback(at press: CGPoint?, glow: Color) -> some View {
+        modifier(PressFeedback(press: press, glow: glow))
     }
 }
 
 private struct PressFeedback: ViewModifier {
     var press: CGPoint?
     var glow: Color
-    var rippleOrigin: CGPoint
-    var rippleTrigger: Int
 
     /// Where the finger was last, so the glow and tilt fade out in place after it lifts.
     @State private var lastPress = CGPoint.zero
@@ -47,12 +39,6 @@ private struct PressFeedback: ViewModifier {
                     .opacity(isPressed ? 1 : 0)
                     .blendMode(.plusLighter)
                     .allowsHitTesting(false)
-            }
-            .keyframeAnimator(initialValue: Ripple.duration, trigger: rippleTrigger) { [rippleOrigin, reduceMotion] view, elapsed in
-                view.modifier(Ripple(origin: rippleOrigin, elapsed: reduceMotion ? Ripple.duration : elapsed))
-            } keyframes: { _ in
-                MoveKeyframe(0)
-                LinearKeyframe(Ripple.duration, duration: Ripple.duration)
             }
             // Rounded like the display, so the corners show as the view sinks.
             .clipShape(ConcentricRectangle())
@@ -78,42 +64,11 @@ private struct PressFeedback: ViewModifier {
     }
 }
 
-/// Distorts a view with the `ripple` shader at a moment in the ripple's life.
-private struct Ripple: ViewModifier {
-    nonisolated static let duration: TimeInterval = 2
-
-    var origin: CGPoint
-    var elapsed: TimeInterval
-
-    private let amplitude: Double = 14
-    private let frequency: Double = 15
-    private let decay: Double = 6
-    private let speed: Double = 1400
-
-    func body(content: Content) -> some View {
-        content.visualEffect { [origin, elapsed, amplitude, frequency, decay, speed] view, _ in
-            view.layerEffect(
-                ShaderLibrary.ripple(
-                    .float2(origin),
-                    .float(elapsed),
-                    .float(amplitude),
-                    .float(frequency),
-                    .float(decay),
-                    .float(speed)
-                ),
-                maxSampleOffset: CGSize(width: amplitude, height: amplitude),
-                // Skips the shader entirely when no ripple is running.
-                isEnabled: 0 < elapsed && elapsed < Self.duration
-            )
-        }
-    }
-}
-
 #Preview("Pressed top right") {
     Text("12")
         .font(.system(size: 200, weight: .semibold))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.green)
-        .pressFeedback(at: CGPoint(x: 330, y: 120), glow: .white, rippleFrom: .zero, rippleTrigger: 0)
+        .pressFeedback(at: CGPoint(x: 330, y: 120), glow: .white)
         .ignoresSafeArea()
 }

@@ -31,9 +31,8 @@ struct ContentView: View {
     @State private var cancelledTouch: CGPoint?
     /// Where the finger is while a touch can still become a tap.
     @State private var press: CGPoint?
-    /// Where the last tap landed, and how many there have been, for the ripple and the green flood.
+    /// Where the last tap landed, for the green flood.
     @State private var tapLocation = CGPoint.zero
-    @State private var tapCount = 0
 
     private var isRunning: Bool { startDate != nil }
 
@@ -71,7 +70,7 @@ struct ContentView: View {
         .tappableIndicators(color: isRunning ? .black : .primary)
         // Green floods out from the tap that starts the timer, and drains into the one that stops it.
         .background { Flood(isFilled: isRunning, origin: tapLocation, color: .green) }
-        .pressFeedback(at: press, glow: isRunning ? .white : .primary, rippleFrom: tapLocation, rippleTrigger: tapCount)
+        .pressFeedback(at: press, glow: isRunning ? .white : .primary)
         // Leave out the strip by the home indicator, so swiping home doesn't stop the timer.
         .contentShape(HitArea(bottomInset: homeIndicatorHeight))
         .gesture(tap)
@@ -170,7 +169,6 @@ struct ContentView: View {
                 guard cancelledTouch != value.startLocation,
                       hypot(value.translation.width, value.translation.height) <= slop else { return }
                 tapLocation = value.location
-                tapCount += 1
                 if isActive { haptics.ripple() }
                 toggle()
             }

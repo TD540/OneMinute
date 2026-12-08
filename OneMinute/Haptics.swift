@@ -29,8 +29,8 @@ final class Haptics {
         play([event])
     }
 
-    /// A tap followed by fading pulses, felt as the ripple's waves passing under the finger.
-    /// Mirrors the ripple shader: crests come every π / frequency seconds, shrinking by its decay.
+    /// A tap followed by fading pulses, like ripples passing under the finger. Pulses come
+    /// every π / frequency seconds, shrinking by `decay`.
     func ripple(frequency: Double = 15, decay: Double = 6) {
         let crestInterval = Double.pi / frequency
         let events = (0..<4).map { crest in
