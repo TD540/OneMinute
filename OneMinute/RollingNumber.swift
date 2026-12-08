@@ -3,221 +3,303 @@
 //  OneMinute
 //
 
+import CoreText
 import SwiftUI
 
-/// A number that reads like a plain `Text`, except that each changing digit rolls vertically like
-/// a drum: the old digit shrinks away upward while the new one grows in from below, within the
-/// line height. Decreasing values roll the other way, carries cascade from
-/// right to left, and unchanged digits stay still.
+/// A number drawn as large as its frame allows and centered on its ink rather than its type box:
+/// the space beside the digits' shapes is the same left and right, and above and below their
+/// figure height. The digits keep the font's own spacing and kerning.
 ///
-/// Font, color, line limit and scale factor come from the environment, as with `Text`.
+/// Each changing digit rolls on a drum: the old one tips back over the top into the shade while
+/// the new one comes up from underneath, stretched by its speed, and settles with a bounce.
+/// Decreasing values roll the other way, carries cascade from right to left, and digits that stay
+/// the same glide to their new place.
+///
+/// The font comes from the environment, as with `Text`; its size doesn't matter.
 struct RollingNumber: View {
     var value: Int
-    /// How many digits to size the text for when it has to shrink to fit, so that shorter values
-    /// are drawn at the same size as the longest one instead of growing.
-    var reservedDigits = 1
-    /// Space between digits as a fraction of a digit's width. Negative values pull the digits
-    /// closer together than the font's own spacing, which is wide for equal-width digits.
-    var tracking: CGFloat = -0.12
-    /// How much of a digit's width, on the outer side of the first and last digit, may stick out
-    /// of the frame: the empty space beside the digit, so the digits themselves reach its edges.
-    var overhang: CGFloat = 0
+    /// Every value the number may show. Values with as many digits are drawn at the same size,
+    /// the largest at which the widest of them fits, so the size only changes with the count.
+    var range: ClosedRange<Int> = 0...99
     /// Delay in seconds between neighboring digits, so carries cascade from right to left.
     var stagger = 0.06
 
-    /// Each digit's own width, and the size of an equal-width digit, at full font size.
-    @State private var naturalWidths = Array(repeating: CGFloat(0), count: 10)
-    @State private var equalWidth: CGFloat = 0
+    @Environment(\.font) private var font
+    @Environment(\.fontResolutionContext) private var fontContext
+    @State private var size = CGSize.zero
+    /// The value rolled from.
+    @State private var previous: Int
+    /// How many rolls have started. Animated toward it, the renderer works out how far along
+    /// the latest roll is.
+    @State private var rolls = 0
 
-    var body: some View {
-        let digitCount = String(value.magnitude).count
-        // Each digit's own width as a fraction of the equal width; the same at any font size.
-        let digitWidths = equalWidth > 0
-            ? naturalWidths.map { $0 / equalWidth }
-            : Array(repeating: 1, count: 10)
-        DigitRow(reservedDigits: reservedDigits, tracking: tracking, overhang: overhang) {
-            // Identified by place (ones, tens, …) so each drum keeps its state as the value changes.
-            ForEach((0..<digitCount).reversed(), id: \.self) { place in
-                // The outer digits lean inward, toward their neighbors.
-                let lean: CGFloat = digitCount == 1 ? 0 : place == digitCount - 1 ? 1 : place == 0 ? -1 : 0
-                DigitDrum(value: value, place: place, stagger: stagger, lean: lean, digitWidths: digitWidths)
-            }
-        }
-        // Equal-width digits keep the drums from jiggling as they roll.
-        .monospacedDigit()
-        .background { measurements }
-        .animation(.smooth, value: digitCount)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(value))
-    }
-
-    /// Measures the digits in the current font, at full size.
-    private var measurements: some View {
-        ZStack {
-            Text("0")
-                .monospacedDigit()
-                .fixedSize()
-                .onGeometryChange(for: CGFloat.self, of: \.size.width) { equalWidth = $0 }
-            ForEach(0..<10, id: \.self) { digit in
-                Text(String(digit))
-                    .fixedSize()
-                    .onGeometryChange(for: CGFloat.self, of: \.size.width) { naturalWidths[digit] = $0 }
-            }
-        }
-        .hidden()
-    }
-}
-
-/// Lays out digits side by side, offering each the width of one of `reservedDigits` columns,
-/// so every digit shrinks (through `minimumScaleFactor`) by the same amount whatever their count.
-/// Digits are `tracking` digit widths apart, overlapping their frames when it's negative, and the
-/// first and last stick out of the row by `overhang` digit widths.
-private struct DigitRow: Layout {
-    var reservedDigits: Int
-    var tracking: CGFloat
-    var overhang: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let sizes = subviews.map { $0.sizeThatFits(columnProposal(proposal, count: subviews.count)) }
-        let widths = sizes.reduce(0) { $0 + $1.width }
-        let gaps = sizes.dropLast().reduce(0) { $0 + $1.width * tracking }
-        let overhangs = ((sizes.first?.width ?? 0) + (sizes.last?.width ?? 0)) * overhang
-        return CGSize(width: max(widths + gaps - overhangs, 0), height: sizes.map(\.height).max() ?? 0)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let column = columnProposal(proposal, count: subviews.count)
-        var x = bounds.minX - (subviews.first?.sizeThatFits(column).width ?? 0) * overhang
-        for subview in subviews {
-            subview.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: column)
-            x += subview.sizeThatFits(column).width * (1 + tracking)
-        }
-    }
-
-    /// The width that lets `reservedDigits` digits, with the gaps between them and less the
-    /// overhangs, fill the proposal.
-    private func columnProposal(_ proposal: ProposedViewSize, count: Int) -> ProposedViewSize {
-        let columns = CGFloat(max(reservedDigits, count))
-        let width = proposal.width.map { $0 / (columns + (columns - 1) * tracking - 2 * overhang) }
-        return ProposedViewSize(width: width, height: proposal.height)
-    }
-}
-
-/// One digit of a `RollingNumber`: a drum that rolls one step whenever its digit changes.
-private struct DigitDrum: View {
-    var value: Int
-    /// 0 for the ones, 1 for the tens, and so on.
-    var place: Int
-    var stagger: Double
-    var lean: CGFloat
-    var digitWidths: [CGFloat]
-
-    /// The drum's position, one step per roll: up when the value increases, down when it decreases.
-    @State private var position = 0
-    /// The digit printed at each position of the drum; positions without one are blank.
-    @State private var faces: [Int: Int]
-
-    init(value: Int, place: Int, stagger: Double, lean: CGFloat, digitWidths: [CGFloat]) {
+    init(value: Int, range: ClosedRange<Int> = 0...99, stagger: Double = 0.06) {
         self.value = value
-        self.place = place
+        self.range = range
         self.stagger = stagger
-        self.lean = lean
-        self.digitWidths = digitWidths
-        // Digits that appear later, like the tens at 10, roll in from a blank face.
-        _faces = State(initialValue: place == 0 ? [0: Self.digit(of: value, at: place)] : [:])
+        _previous = State(initialValue: value)
     }
 
     var body: some View {
-        DrumFaces(position: Double(position), faces: faces, lean: lean, digitWidths: digitWidths)
-            .onAppear {
-                if faces.isEmpty { roll(to: Self.digit(of: value, at: place), up: true) }
+        Color.clear
+            .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
+            .overlay(alignment: .topLeading) {
+                if let (font, metrics) = fitted() {
+                    // The old value on a second line, for the digits rolling away. Laid out at its
+                    // natural size from the top-leading corner; the renderer moves it into place.
+                    Text(verbatim: "\(value.magnitude)\n\(previous.magnitude)")
+                        .font(font)
+                        .lineLimit(nil)
+                        .minimumScaleFactor(1)
+                        .fixedSize()
+                        .textRenderer(DrumRenderer(
+                            rolls: Double(rolls),
+                            target: rolls,
+                            value: value,
+                            previous: previous,
+                            metrics: metrics,
+                            size: size,
+                            stagger: stagger,
+                            duration: rollDuration
+                        ))
+                }
             }
-            .onChange(of: value) { old, new in
-                let digit = Self.digit(of: new, at: place)
-                guard digit != Self.digit(of: old, at: place) else { return }
-                roll(to: digit, up: new > old)
+            .onChange(of: value) { old, _ in
+                previous = old
+                withAnimation(.linear(duration: rollDuration)) { rolls += 1 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(value))
     }
 
-    private func roll(to digit: Int, up: Bool) {
-        let next = position + (up ? 1 : -1)
-        // The new face is printed right away; it stays out of sight until the drum turns.
-        faces[next] = digit
-        // Keep the faces a roll that's still catching up may pass, drop the rest.
-        faces = faces.filter { abs($0.key - next) <= 10 }
-        withAnimation(.spring(duration: 0.4, bounce: 0.15).delay(Double(place) * stagger)) {
-            position = next
-        }
+    /// From the first digit starting to roll until the last one has settled.
+    private var rollDuration: Double {
+        let places = String(max(range.lowerBound.magnitude, range.upperBound.magnitude)).count
+        return DrumRenderer.spring.settlingDuration + Double(places - 1) * stagger
     }
 
-    private static func digit(of value: Int, at place: Int) -> Int {
-        Int(value.magnitude / (0..<place).reduce(1) { power, _ in power * 10 } % 10)
+    /// The environment's font at the size of the largest digits shown, and the digits' metrics
+    /// in it; `nil` until there's room to draw. Measured once at whatever size the font has to
+    /// find that size, then again at it, since the font's shapes vary with its size.
+    private func fitted() -> (Font, DigitMetrics)? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        let font = font ?? .body
+        let reference = font.resolve(in: fontContext).ctFont
+        let scale = DigitMetrics(font: reference, range: range, fitting: size).largestScale
+        guard scale > 0 else { return nil }
+        let fitted = font.pointSize(CTFontGetSize(reference) * scale)
+        return (fitted, DigitMetrics(font: fitted.resolve(in: fontContext).ctFont, range: range, fitting: size))
     }
 }
 
-/// Draws the faces around a drum position, a quarter turn apart on an invisible drum as tall as
-/// the line. The face in front reads like plain text; at a fractional position the faces turn
-/// together: the next one grows from a point at the bottom of the line as it comes to the front,
-/// while the current one shrinks away to a point at the top (or the other way round going down).
-///
-/// Faces are printed off-center, toward the side the drum leans to, by however much narrower
-/// their digit is than the drum: so a 1 sits as close to its neighbor as it would in plain text.
-@Animatable
-private struct DrumFaces: View {
-    var position: Double
-    @AnimatableIgnored var faces: [Int: Int]
-    /// -1 to lean left, 1 to lean right, 0 to stay centered.
-    @AnimatableIgnored var lean: CGFloat = 0
-    /// Each digit's own width as a fraction of the equal width the drum is as wide as.
-    @AnimatableIgnored var digitWidths: [CGFloat] = Array(repeating: 1, count: 10)
+/// The shapes of the digits in a font, and how much to scale them to fit a size.
+nonisolated private struct DigitMetrics: Equatable {
+    /// Each digit's ink, relative to its origin on the baseline, with y going up as in Core Text.
+    var inks: [CGRect]
+    /// The height of the flat-topped digits, like 1, 4 and 7; round ones overshoot it a little.
+    var figureHeight: CGFloat
+    /// For each count of digits, the scale at which the widest value with that many fits.
+    var scales: [Int: CGFloat]
 
-    var body: some View {
-        let base = position.rounded(.down)
-        let fraction = position - base
+    var largestScale: CGFloat { scales.values.max() ?? 0 }
 
-        ZStack {
-            face(at: Int(base), turn: -fraction)
-            face(at: Int(base) + 1, turn: 1 - fraction)
+    init(font: CTFont, range: ClosedRange<Int>, fitting size: CGSize) {
+        let characters = Array("0123456789".utf16)
+        var glyphs = [CGGlyph](repeating: 0, count: 10)
+        CTFontGetGlyphsForCharacters(font, characters, &glyphs, 10)
+        var inks = [CGRect](repeating: .zero, count: 10)
+        CTFontGetBoundingRectsForGlyphs(font, .horizontal, glyphs, &inks, 10)
+        self.inks = inks
+        figureHeight = CTFontGetCapHeight(font)
+
+        // Centered on half the figure height, the room needed for the furthest any digit reaches.
+        let middle = figureHeight / 2
+        let halfHeight = inks.map { max($0.maxY - middle, middle - $0.minY) }.max() ?? 0
+        var widths: [Int: CGFloat] = [:]
+        for value in range {
+            let digits = String(value.magnitude)
+            let string = NSAttributedString(
+                string: digits,
+                attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]
+            )
+            let ink = CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(string), .useGlyphPathBounds)
+            widths[digits.count] = max(widths[digits.count] ?? 0, ink.width)
+        }
+        scales = widths.compactMapValues { width in
+            guard width > 0, halfHeight > 0 else { return nil }
+            return min(size.width / width, size.height / (2 * halfHeight))
         }
     }
 
-    /// A face turned `turn` quarter turns away from the front, downward when positive: seen from
-    /// the front it moves toward the line's edge and shrinks with the cosine of its angle, down to
-    /// nothing at a quarter turn. A blank face still takes up a digit's size, so the width doesn't
-    /// change.
-    private func face(at position: Int, turn: Double) -> some View {
-        let digit = faces[position]
-        let shift = digit.map { lean * (1 - digitWidths[$0]) / 2 } ?? 0
+    /// The scale for a value with `count` digits.
+    func scale(digits count: Int) -> CGFloat {
+        scales[count] ?? scales.values.min() ?? 1
+    }
+}
+
+/// Draws a `RollingNumber`'s two lines, the new value over the old one, as one number rolling
+/// from the old value to the new one, centered in `size`.
+nonisolated private struct DrumRenderer: TextRenderer, Animatable {
+    /// Animated toward `target`: how much of the latest roll is still to come.
+    var rolls: Double
+    var target: Int
+    /// The values on the first and second line.
+    var value: Int
+    var previous: Int
+    var metrics: DigitMetrics
+    var size: CGSize
+    var stagger: Double
+    var duration: Double
+
+    var animatableData: Double {
+        get { rolls }
+        set { rolls = newValue }
+    }
+
+    /// Each digit's roll, from one face to the next: a quick start, a little overshoot.
+    static let spring = Spring(duration: 0.4, bounce: 0.25)
+
+    var displayPadding: EdgeInsets {
+        // The number is drawn in the middle of `size`, which may reach past the text's own frame.
+        EdgeInsets(top: size.height, leading: size.width, bottom: size.height, trailing: size.width)
+    }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        guard layout.count == 2,
+              let new = Row(layout[0], value: value, metrics: metrics, center: center),
+              let old = Row(layout[1], value: previous, metrics: metrics, center: center)
+        else {
+            // Not the two lines of digits expected; draw the text as laid out.
+            for line in layout { context.draw(line) }
+            return
+        }
+
+        let remaining = min(max(Double(target) - rolls, 0), 1)
+        let elapsed = (1 - remaining) * duration
+        let direction: Double = value >= previous ? 1 : -1
+
+        for place in 0..<max(new.glyphs.count, old.glyphs.count) {
+            let newGlyph = new.glyph(at: place), oldGlyph = old.glyph(at: place)
+            // Digits further left start later, so carries cascade.
+            let time = elapsed - Double(place) * stagger
+            let progress = remaining == 0 ? 1 : time <= 0 ? 0 : Self.spring.value(target: 1.0, initialVelocity: 0, time: time)
+            let speed = remaining == 0 || time <= 0 ? 0 : Self.spring.velocity(target: 1.0, initialVelocity: 0, time: time)
+
+            // The place glides from where it was in the old number to where it is in the new one,
+            // growing or shrinking with the count of digits.
+            let from = oldGlyph.map { old.position(of: $0) } ?? newGlyph.map { new.position(of: $0) } ?? center
+            let to = newGlyph.map { new.position(of: $0) } ?? from
+            let position = CGPoint(x: from.x + (to.x - from.x) * progress, y: from.y + (to.y - from.y) * progress)
+            let scale = old.scale + (new.scale - old.scale) * progress
+
+            if let newGlyph, let oldGlyph, newGlyph.digit == oldGlyph.digit {
+                drawFace(newGlyph, at: position, scale: scale, turn: 0, speed: 0, in: context)
+            } else {
+                // The old face turns away and the new one comes to the front, a quarter turn apart.
+                if let oldGlyph {
+                    drawFace(oldGlyph, at: position, scale: scale, turn: -direction * progress, speed: speed, in: context)
+                }
+                if let newGlyph {
+                    drawFace(newGlyph, at: position, scale: scale, turn: direction * (1 - progress), speed: speed, in: context)
+                }
+            }
+        }
+    }
+
+    private var center: CGPoint { CGPoint(x: size.width / 2, y: size.height / 2) }
+
+    /// Draws a glyph centered on `position`, on a drum turned `turn` quarter turns away from the
+    /// front, downward when positive. Turning away, a face moves toward the drum's top or bottom,
+    /// flattens, narrows with distance and darkens into the shade, gone at a quarter turn. Moving
+    /// fast, it stretches along the drum like a blur.
+    private func drawFace(
+        _ glyph: Row.Glyph, at position: CGPoint, scale: CGFloat, turn: Double, speed: Double,
+        in context: GraphicsContext
+    ) {
         let angle = min(max(turn, -1), 1) * .pi / 2
-        return Text(String(digit ?? 0))
-            .opacity(digit == nil ? 0 : 1)
-            .visualEffect { content, proxy in
-                content
-                    .scaleEffect(cos(angle))
-                    .offset(x: shift * proxy.size.width, y: sin(angle) * proxy.size.height / 2)
-            }
+        let facing = cos(angle)
+        guard facing > 0.001 else { return }
+        let radius = metrics.figureHeight * 0.8 * scale
+        // Up to about a fifth longer at the spring's top speed.
+        let stretch = 1 + 0.035 * abs(speed)
+
+        var context = context
+        context.opacity *= facing
+        context.translateBy(x: position.x, y: position.y + sin(angle) * radius)
+        context.scaleBy(
+            x: scale * (1 - 0.2 * (1 - facing)) / stretch.squareRoot(),
+            y: scale * facing * stretch
+        )
+        context.translateBy(x: -glyph.center.x, y: -glyph.center.y)
+        context.draw(glyph.slice)
     }
 }
 
-#Preview("Mid-roll") {
-    HStack {
-        ForEach([0, 0.25, 0.5, 0.75], id: \.self) { position in
-            DrumFaces(position: position, faces: [0: 1, 1: 2])
-                .border(.red)
-        }
+/// One line of digits from a text layout, measured by their ink.
+nonisolated private struct Row {
+    struct Glyph {
+        var slice: Text.Layout.RunSlice
+        var digit: Int
+        /// The middle of the digit's ink across, and of the figure height up, in the layout.
+        var center: CGPoint
     }
-    .font(.system(size: 120, weight: .black, design: .rounded))
+
+    /// Left to right.
+    var glyphs: [Glyph]
+    /// The middle of all the digits' ink across, and of the figure height up, in the layout.
+    var inkCenter: CGPoint
+    /// Where `inkCenter` is drawn.
+    var center: CGPoint
+    var scale: CGFloat
+
+    /// `nil` unless the line has a glyph for each of `value`'s digits.
+    init?(_ line: Text.Layout.Line, value: Int, metrics: DigitMetrics, center: CGPoint) {
+        let digits = String(value.magnitude).compactMap(\.wholeNumberValue)
+        var glyphs: [Glyph] = []
+        var left = CGFloat.infinity, right = -CGFloat.infinity
+        for run in line {
+            for slice in run {
+                guard glyphs.count < digits.count else { return nil }
+                let digit = digits[glyphs.count]
+                let origin = slice.typographicBounds.origin
+                let ink = metrics.inks[digit]
+                left = min(left, origin.x + ink.minX)
+                right = max(right, origin.x + ink.maxX)
+                glyphs.append(Glyph(
+                    slice: slice,
+                    digit: digit,
+                    center: CGPoint(x: origin.x + ink.midX, y: origin.y - metrics.figureHeight / 2)
+                ))
+            }
+        }
+        guard glyphs.count == digits.count, let first = glyphs.first else { return nil }
+        self.glyphs = glyphs
+        inkCenter = CGPoint(x: (left + right) / 2, y: first.center.y)
+        self.center = center
+        scale = metrics.scale(digits: glyphs.count)
+    }
+
+    /// The glyph for the ones (0), tens (1), and so on.
+    func glyph(at place: Int) -> Glyph? {
+        place < glyphs.count ? glyphs[glyphs.count - 1 - place] : nil
+    }
+
+    /// Where a glyph's center is drawn.
+    func position(of glyph: Glyph) -> CGPoint {
+        CGPoint(
+            x: center.x + (glyph.center.x - inkCenter.x) * scale,
+            y: center.y + (glyph.center.y - inkCenter.y) * scale
+        )
+    }
 }
 
 #Preview {
     @Previewable @State var value = 7
 
     VStack(spacing: 40) {
-        // Sized like the app: too big to fit, so it shrinks, the same for one digit as for two.
-        RollingNumber(value: value, reservedDigits: 2)
-            .font(.system(size: 400, weight: .black, design: .rounded))
-            .lineLimit(1)
-            .minimumScaleFactor(0.3)
+        RollingNumber(value: value, range: 0...60)
+            .font(.system(size: 100, weight: .semibold, design: .rounded))
+            .border(.red)
             .padding(40)
         HStack {
             Button("−1") { value -= 1 }

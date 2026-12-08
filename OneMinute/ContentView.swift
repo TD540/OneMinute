@@ -39,8 +39,11 @@ struct ContentView: View {
     var body: some View {
         Group {
             if let seconds {
-                // Sized for one digit, filling the space; two digits shrink to fit side by side.
-                RollingNumber(value: seconds, tracking: -0.2, overhang: 0.07)
+                // As big as fits inside the brackets' lines with a 12 pt margin, and above and
+                // below as far again from the "stop" hint, so it stays centered on the display.
+                RollingNumber(value: seconds, range: 0...60)
+                    .padding(.horizontal, 8 + 12)
+                    .padding(.vertical, 24 + 12)
             } else {
                 Text("start")
             }

@@ -32,7 +32,11 @@ struct WatchContentView: View {
     var body: some View {
         Group {
             if let seconds {
-                RollingNumber(value: seconds, tracking: -0.2, overhang: 0.07)
+                // As big as fits inside the brackets' lines with a margin, and above and below
+                // as far again from the "stop" hint, so it stays centered on the display.
+                RollingNumber(value: seconds, range: 0...60)
+                    .padding(.horizontal, lineWidth + 6)
+                    .padding(.vertical, 18 + 6)
             } else {
                 Text("start")
             }
