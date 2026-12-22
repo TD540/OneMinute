@@ -8,4 +8,4 @@ Minuut does not collect, use, store, or share any personal data. It contains no 
 
 <h2>Contact</h2>
 
-If you have any questions about this Privacy Policy, feel free to <a href="mailto:thomas.decrick@icloud.com">get in touch with me</a>.
+If you have any questions about this Privacy Policy, feel free to <a href="mailto:thomas@td540.design">get in touch with me</a>.
