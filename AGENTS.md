@@ -9,5 +9,5 @@
 
 # Xcode Cloud
 
-- Treat pushes and merges to `main` as a potential Xcode Cloud build trigger for both the iOS and watchOS apps.
-- The Xcode Cloud manifest at `OneMinute.xcodeproj/xcshareddata/xcodecloud/manifest.json` lists the `OneMinute` and `OneMinuteWatch` targets. Whether both workflows are enabled and configured to build on pushes to `main` still needs confirmation; the manifest does not specify triggers.
+- Pushes and merges to `main` trigger the Xcode Cloud `Default` workflow of the `OneMinute` product.
+- The Xcode Cloud manifest at `OneMinute.xcodeproj/xcshareddata/xcodecloud/manifest.json` lists only the `OneMinute` target. The watch app is embedded in the iOS app ("Embed Watch Content"), so the iOS archive ships both; there is deliberately no separate `OneMinuteWatch` Xcode Cloud product.
