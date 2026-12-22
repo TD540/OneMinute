@@ -34,7 +34,19 @@ struct ContentView: View {
     /// Where the last tap landed, for the green flood.
     @State private var tapLocation = CGPoint.zero
 
+    /// Holds the count still instead of counting, for previews.
+    private var isFrozen = false
+
     private var isRunning: Bool { startDate != nil }
+
+    init() {}
+
+    /// Shows the timer running at `seconds` without counting, for previews and screenshots.
+    init(frozenAt seconds: Int) {
+        _seconds = State(initialValue: seconds)
+        _startDate = State(initialValue: .now)
+        isFrozen = true
+    }
 
     var body: some View {
         Group {
@@ -92,7 +104,7 @@ struct ContentView: View {
         .onChange(of: sync.received, initial: true) { follow(sync.received) }
         .task(id: startDate) {
             // Restarted whenever the timer starts or stops; stopping cancels the count.
-            guard let startDate else { return }
+            guard let startDate, !isFrozen else { return }
             // The start on the steady clock, worked out before requesting the Live Activity,
             // which can take a while. In the past when following a start on Apple Watch.
             let start = ContinuousClock.now - .seconds(Date.now.timeIntervalSince(startDate))
@@ -287,6 +299,14 @@ nonisolated private struct FoldSides: Equatable {
     }
 }
 
-#Preview {
+#Preview("Start") {
     ContentView()
+}
+
+#Preview("1") {
+    ContentView(frozenAt: 1)
+}
+
+#Preview("60") {
+    ContentView(frozenAt: 60)
 }
