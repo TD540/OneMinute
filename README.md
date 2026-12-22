@@ -1,14 +1,10 @@
 # Minuut
 
-A simple but quick and accurate one-minute timer
+A one-minute timer for iPhone and Apple Watch. The whole screen is the button: tap to start, tap again to stop.
 
-<a href="https://testflight.apple.com/join/OgKySojp">Download via TestFlight</a>
+<h2><a name="privacy">Privacy Policy</a></h2>
 
-![App Icon](OneMinute/Assets.xcassets/AppIcon.appiconset/Icon.png)
-
-<h2><a name="privacy">I Collect No Personal Information Using My Application</a></h2>
-
-I do not collect, use, save, or have access to any of your personal data recorded in the We Are Various app.
+Minuut does not collect, use, store, or share any personal data. It contains no analytics, advertising, or tracking. The timer syncs between your iPhone and Apple Watch directly, without passing through any server.
 
 <h2>Contact</h2>
 
