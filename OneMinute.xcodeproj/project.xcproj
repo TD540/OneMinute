@@ -20,7 +20,6 @@
       ],
     },
     { "path": "README.md", "encoding": "utf8" },
-    { "kind": "folder", "path": "docs" },
     {
       "kind": "folder",
       "path": "OneMinute",
